@@ -1,0 +1,54 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function role() { return signedIn() && userDoc().data.role; }
+    function verified() { return signedIn() && userDoc().data.verified == true; }
+    function director() { return role() == 'director' && verified(); }
+    function admin() { return (role() == 'director' || role() == 'camp-admin') && verified(); }
+    function reception() { return (role() == 'director' || role() == 'camp-admin' || role() == 'receptionist') && verified(); }
+
+    match /users/{userId} {
+      allow create: if signedIn() && request.auth.uid == userId;
+      allow read: if signedIn() && (request.auth.uid == userId || director());
+      allow update: if director() || (request.auth.uid == userId && !("role" in request.resource.data.diff(resource.data).changedKeys()) && !("verified" in request.resource.data.diff(resource.data).changedKeys()));
+    }
+
+    match /camps/{campId} {
+      allow read: if signedIn() || true;
+      allow create, update, delete: if admin();
+    }
+
+    match /campers/{camperId} {
+      allow read: if reception();
+      allow create: if admin() || true;
+      allow update: if reception();
+      allow delete: if director();
+    }
+
+    match /staffMaster/{staffId} {
+      allow read, write: if director();
+    }
+
+    match /campStaff/{staffId} {
+      allow read: if reception();
+      allow create: if admin() || true;
+      allow update, delete: if admin();
+    }
+
+    match /shareLinks/{token} {
+      allow read: if true;
+      allow create, update, delete: if admin();
+    }
+
+    match /archiveFiles/{fileId} {
+      allow read, write: if admin();
+    }
+
+    match /followUpFiles/{fileId} {
+      allow read: if signedIn();
+      allow write: if admin();
+    }
+  }
+}
